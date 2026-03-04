@@ -12,7 +12,7 @@ import colabpilot
 colabpilot.connect()
 ```
 
-Then install the [ColabPilot Chrome Extension](https://github.com/navaneethks/colabpilot) and open any LLM chat. Code blocks will get a "Run in Colab" button that executes on your Colab GPU and sends results back.
+Then install the [ColabPilot Chrome Extension](https://github.com/navaneethkrishnansuresh/colabpilot) and open any LLM chat. Code blocks will get a "Run in Colab" button that executes on your Colab GPU and sends results back.
 
 ## How it works
 
@@ -25,5 +25,5 @@ Then install the [ColabPilot Chrome Extension](https://github.com/navaneethks/co
 ## Requirements
 
 - Google Colab (free tier works)
-- ColabPilot Chrome Extension
+- [ColabPilot Chrome Extension](https://github.com/navaneethkrishnansuresh/colabpilot)
 - Any supported LLM chat: ChatGPT, Claude, or Gemini
