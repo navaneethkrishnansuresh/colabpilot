@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "colabpilot"
+version = "0.1.0"
+description = "Bridge Google Colab GPU to LLM chat UIs (ChatGPT, Claude, Gemini)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.8"
+authors = [
+    { name = "Navaneeth KS" },
+]
+keywords = ["colab", "gpu", "chatgpt", "claude", "gemini", "llm", "bridge"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "ipython",
+]
+
+[project.urls]
+Homepage = "https://github.com/navaneethks/colabpilot"
+Repository = "https://github.com/navaneethks/colabpilot"
+Issues = "https://github.com/navaneethks/colabpilot/issues"

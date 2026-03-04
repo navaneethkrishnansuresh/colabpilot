@@ -1,0 +1,509 @@
+// ColabPilot — ChatGPT content script
+
+(function() {
+  'use strict';
+
+  // Teardown previous instance if it exists (handles extension reload:
+  // old zombie observers/intervals are cleaned up, fresh init with valid runtime)
+  if (window.__colabpilot_chatgpt_teardown) {
+    try { window.__colabpilot_chatgpt_teardown(); } catch(e) {}
+  }
+
+  var MSG = {
+    CODE_DETECTED:      'COLABPILOT_CODE_DETECTED',
+    EXECUTE_REQUEST:    'COLABPILOT_EXECUTE_REQUEST',
+    CANCEL_EXECUTION:   'COLABPILOT_CANCEL_EXECUTION',
+    EXECUTION_RESULT:   'COLABPILOT_EXECUTION_RESULT',
+    EXECUTION_PROGRESS: 'COLABPILOT_EXECUTION_PROGRESS',
+    REGISTER_CHAT_TAB:  'COLABPILOT_REGISTER_CHAT_TAB',
+  };
+
+  var SEL = {
+    input: [
+      '#prompt-textarea',
+      'div[contenteditable="true"][id="prompt-textarea"]',
+      'textarea[data-id="root"]',
+      'form textarea',
+    ],
+    send: [
+      'button[data-testid="send-button"]',
+      'form button[aria-label*="Send" i]',
+      'form button:not([disabled]):last-of-type',
+    ],
+    turn: [
+      '[data-testid^="conversation-turn-"]',
+      'div[data-message-id]',
+      'article[data-testid]',
+    ],
+    assistant: [
+      '[data-message-author-role="assistant"]',
+      '.agent-turn',
+    ],
+    streaming: [
+      '.result-streaming',
+      '[data-testid="stop-button"]',
+      'button[aria-label*="Stop" i]',
+    ],
+  };
+
+  // ChatGPT button position: top-right of the code block, clear of the copy button
+  var BTN_POS = { top: '8px', right: '80px' };
+
+  var processedBlocks = new WeakSet();
+  var requestButtons = new Map();
+  var debounceTimer = null;
+  var reqCounter = 0;
+  var snippetCounter = 0;
+  var pendingResults = [];
+  var lastUrl = location.href; // F8: track URL for SPA navigation detection
+
+  function padId(n) { return String(n).padStart(3, '0'); }
+
+  // ----- CSS -----
+
+  function injectStyles() {
+    if (document.getElementById('colabpilot-css')) return;
+    var s = document.createElement('style');
+    s.id = 'colabpilot-css';
+    s.textContent = CSS_TEXT;
+    document.head.appendChild(s);
+  }
+
+  var LOGO_URL = chrome.runtime.getURL('icons/icon16.png');
+  function mkLogo() { var img = document.createElement('img'); img.className = 'cp-logo'; img.src = LOGO_URL; return img; }
+
+  var CSS_TEXT = [
+    '@keyframes cp-spin { to { transform: rotate(360deg); } }',
+    '@keyframes cp-in { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:translateY(0); } }',
+    '.cp-btn {',
+    '  all:unset; box-sizing:border-box; position:absolute; z-index:10;',
+    '  padding:3px 10px; height:22px; white-space:nowrap;',
+    '  font:600 11px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;',
+    '  letter-spacing:0.02em; color:rgba(255,255,255,0.92);',
+    '  background:rgba(240,120,0,0.15);',
+    '  backdrop-filter:blur(24px) saturate(1.6);',
+    '  -webkit-backdrop-filter:blur(24px) saturate(1.6);',
+    '  border:0.5px solid rgba(240,120,0,0.25); border-radius:6px;',
+    '  cursor:pointer; transition:all 0.18s ease;',
+    '  box-shadow:0 1px 6px rgba(240,120,0,0.08),inset 0 0.5px 0 rgba(255,255,255,0.06);',
+    '  display:inline-flex; align-items:center; gap:4px;',
+    '  animation:cp-in 0.2s ease;',
+    '}',
+    '.cp-btn:hover { background:rgba(240,120,0,0.30); border-color:rgba(240,120,0,0.45); color:#fff; box-shadow:0 4px 16px rgba(240,120,0,0.18); }',
+    '.cp-btn:active { transform:scale(0.97); }',
+    '.cp-btn.is-run { background:rgba(240,120,0,0.20); }',
+    '.cp-btn.is-run:hover { background:rgba(200,50,50,0.40); border-color:rgba(255,80,80,0.28); }',
+    '.cp-btn.is-q { background:rgba(240,120,0,0.08); opacity:0.7; }',
+    '.cp-btn.is-done { background:rgba(45,212,160,0.20); border-color:rgba(45,212,160,0.28); pointer-events:none; }',
+    '.cp-logo { width:12px; height:12px; border-radius:2px; flex-shrink:0; }',
+    '.cp-spin {',
+    '  width:10px; height:10px; flex-shrink:0;',
+    '  border:1.5px solid rgba(240,120,0,0.3); border-top-color:rgba(255,154,46,0.9);',
+    '  border-radius:50%; animation:cp-spin 0.6s linear infinite;',
+    '}',
+    '.cp-send {',
+    '  all:unset; box-sizing:border-box; position:fixed; bottom:90px; right:20px; z-index:10000;',
+    '  padding:10px 18px;',
+    '  font:600 13px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;',
+    '  color:rgba(255,255,255,0.92);',
+    '  background:rgba(240,120,0,0.15);',
+    '  backdrop-filter:blur(24px) saturate(1.6);',
+    '  -webkit-backdrop-filter:blur(24px) saturate(1.6);',
+    '  border:0.5px solid rgba(240,120,0,0.25); border-radius:14px;',
+    '  cursor:pointer;',
+    '  box-shadow:0 8px 32px rgba(0,0,0,0.30),0 0 12px rgba(240,120,0,0.08),inset 0 0.5px 0 rgba(255,255,255,0.06);',
+    '  transition:all 0.2s ease; animation:cp-in 0.3s ease;',
+    '  display:inline-flex; align-items:center; gap:8px;',
+    '}',
+    '.cp-send:hover { background:rgba(240,120,0,0.28); border-color:rgba(240,120,0,0.40); transform:translateY(-1px); box-shadow:0 12px 40px rgba(0,0,0,0.40),0 0 20px rgba(240,120,0,0.12); }',
+    '.cp-send:active { transform:scale(0.98); }',
+  ].join('\n');
+
+  // ----- Selectors -----
+
+  function q(root, list) {
+    for (var i = 0; i < list.length; i++) {
+      try { var el = root.querySelector(list[i]); if (el) return el; } catch(e) {}
+    }
+    return null;
+  }
+
+  function qa(root, list) {
+    for (var i = 0; i < list.length; i++) {
+      try { var els = root.querySelectorAll(list[i]); if (els.length) return Array.from(els); } catch(e) {}
+    }
+    return [];
+  }
+
+  // ----- Code extraction -----
+
+  function extractBlocks(el) {
+    var blocks = [];
+    var pres = el.querySelectorAll('pre');
+    for (var i = 0; i < pres.length; i++) {
+      var pre = pres[i];
+      if (processedBlocks.has(pre)) continue;
+      // ChatGPT 2025+: CodeMirror-based code blocks — no <code> element.
+      // Actual code lives in .cm-content or #code-block-viewer.
+      // pre.innerText includes the header label ("Python"), so we must target the code viewer.
+      var codeEl = pre.querySelector('.cm-content')
+                || pre.querySelector('#code-block-viewer')
+                || pre.querySelector('code');
+      // If CodeMirror hasn't mounted yet (streaming), skip — periodic rescan will catch it later
+      if (!codeEl && pre.querySelector('[class*="code-block"]')) continue;
+      var src = codeEl || pre;
+      var lang = detectLang(src, pre);
+      var code = (src.innerText || src.textContent || '').trim();
+      if (!code) continue;
+      code = cleanCode(code);
+      if (!code) continue;
+      blocks.push({ code: code, language: lang, element: pre });
+    }
+    return blocks;
+  }
+
+  // F15: Only strip first line if it is EXACTLY a language label (nothing else on the line).
+  // Removed single-line regex stripping — it caused false positives like
+  // "python3 --version" being stripped to "--version".
+  function cleanCode(text) {
+    var lines = text.split('\n');
+    var labels = ['python','python3','py','bash','sh','shell','zsh','javascript','js','typescript','ts',
+      'ruby','java','go','golang','rust','c','cpp','c++','csharp','c#','r','sql','html','css',
+      'json','yaml','yml','xml','markdown','md','perl','php','swift','kotlin','scala','lua',
+      'matlab','plaintext','text','txt'];
+    if (lines.length > 1 && labels.indexOf(lines[0].trim().toLowerCase()) !== -1) lines.shift();
+    while (lines.length) {
+      var last = lines[lines.length - 1].trim().toLowerCase();
+      if (last === 'copy code' || last === 'copy' || last === '') lines.pop();
+      else break;
+    }
+    return lines.join('\n').trim();
+  }
+
+  function detectLang(el, pre) {
+    var cls = el.className || '';
+    var m = cls.match(/language-(\w+)/);
+    if (m) return normLang(m[1]);
+    var p = pre || (el.closest && el.closest('pre'));
+    if (p) {
+      var pm = (p.className || '').match(/language-(\w+)/);
+      if (pm) return normLang(pm[1]);
+      // ChatGPT 2025+: language label is in a header div inside <pre>, not in a class.
+      // Look for a short text node in a div/span before the code viewer.
+      var header = p.querySelector('div > span, div > div > span');
+      if (header) {
+        var ht = (header.textContent || '').trim().toLowerCase();
+        if (ht && ht.length < 20) { var nl = normLang(ht); if (nl) return nl; }
+      }
+    }
+    return langFromCode(el.textContent || '');
+  }
+
+  function normLang(l) {
+    var map = { py:'python', python3:'python', sh:'bash', shell:'bash', zsh:'bash' };
+    return map[l.toLowerCase()] || l.toLowerCase();
+  }
+
+  function langFromCode(text) {
+    if (/^(import |from |def |class |print\()/m.test(text)) return 'python';
+    if (/^(#!\s*\/bin\/(ba)?sh|apt-get|pip install|sudo |curl |wget |chmod |mkdir |echo |rm |grep |find )/m.test(text)) return 'bash';
+    if (/^!/m.test(text)) return 'bash';
+    return 'python';
+  }
+
+  // ----- Buttons -----
+
+  function addButton(pre, code, lang, sid) {
+    if (processedBlocks.has(pre)) return;
+    processedBlocks.add(pre);
+
+    var btn = document.createElement('button');
+    btn.className = 'cp-btn';
+    btn.dataset.sid = sid;
+    btn.appendChild(mkLogo());
+    btn.appendChild(document.createTextNode('Run ' + sid));
+    btn.style.top = BTN_POS.top;
+    btn.style.right = BTN_POS.right;
+
+    btn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.classList.contains('is-run') || btn.classList.contains('is-q')) {
+        var rid = btn.dataset.rid;
+        if (rid) chrome.runtime.sendMessage({ type: MSG.CANCEL_EXECUTION, requestId: rid });
+        resetBtn(btn);
+        return;
+      }
+      var rid = 'gpt-' + sid + '-' + Date.now();
+      btn.dataset.rid = rid;
+      requestButtons.set(rid, btn);
+      setRunning(btn);
+      chrome.runtime.sendMessage({
+        type: MSG.EXECUTE_REQUEST,
+        code: code,
+        language: lang,
+        requestId: rid,
+        snippetId: sid,
+        codeSnippet: code.split('\n')[0].slice(0, 50),
+      });
+    });
+
+    var cs = window.getComputedStyle(pre);
+    if (cs.position === 'static') pre.style.position = 'relative';
+    pre.appendChild(btn);
+  }
+
+  // F13: Use DOM construction instead of innerHTML to prevent XSS vectors
+  function setRunning(btn) {
+    btn.className = 'cp-btn is-run';
+    btn.textContent = '';
+    btn.appendChild(mkLogo());
+    var spin = document.createElement('span');
+    spin.className = 'cp-spin';
+    btn.appendChild(spin);
+    btn.appendChild(document.createTextNode(btn.dataset.sid || ''));
+  }
+
+  function setQueued(btn) {
+    btn.className = 'cp-btn is-q';
+    btn.textContent = '';
+    btn.appendChild(mkLogo());
+    btn.appendChild(document.createTextNode('Queued ' + (btn.dataset.sid || '')));
+  }
+
+  function setDone(btn) {
+    btn.className = 'cp-btn is-done';
+    btn.textContent = '';
+    btn.appendChild(mkLogo());
+    btn.appendChild(document.createTextNode('Done ' + (btn.dataset.sid || '')));
+    setTimeout(function() { resetBtn(btn); }, 2000);
+  }
+
+  function resetBtn(btn) {
+    btn.className = 'cp-btn';
+    btn.textContent = '';
+    btn.appendChild(mkLogo());
+    btn.appendChild(document.createTextNode('Run ' + (btn.dataset.sid || '')));
+    btn.dataset.rid = '';
+  }
+
+  // ----- Message handling -----
+
+  chrome.runtime.onMessage.addListener(function(msg, sender, respond) {
+    if (msg.type === MSG.EXECUTION_PROGRESS) {
+      var btn = requestButtons.get(msg.requestId);
+      if (btn) {
+        if (msg.status === 'running') setRunning(btn);
+        else if (msg.status === 'queued') setQueued(btn);
+        else if (msg.status === 'done') setDone(btn);
+        else resetBtn(btn);
+      }
+      // F3: Clean up requestButtons entry when execution is terminal
+      if (msg.status === 'done' || msg.status === 'cancelled' || msg.status === 'error') {
+        requestButtons.delete(msg.requestId);
+      }
+      respond({ ok: true });
+    }
+
+    if (msg.type === MSG.EXECUTION_RESULT) {
+      var newResults = msg.results || [];
+      for (var r = 0; r < newResults.length; r++) pendingResults.push(newResults[r]);
+      var text = formatResults(pendingResults);
+      var ids = pendingResults.map(function(r) { return r.snippetId || ''; }).filter(Boolean);
+      var idLabel = formatIdLabel(ids);
+      if (msg.autoInject) {
+        injectAndSubmit(text);
+        pendingResults = [];
+      } else {
+        showSendButton(text, idLabel);
+      }
+      respond({ ok: true });
+    }
+    return true;
+  });
+
+  // ----- Format results -----
+
+  function formatResults(results) {
+    if (!results || !results.length) return '';
+    var parts = [];
+    if (results.length === 1) {
+      parts.push('[ColabPilot \u2014 Colab GPU Result ID:' + (results[0].snippetId || '000') + ']');
+      parts.push('I ran your code on Google Colab via the ColabPilot extension. Here is the output:');
+      appendResult(parts, results[0].result);
+    } else {
+      parts.push('[ColabPilot \u2014 ' + results.length + ' Colab GPU Execution Results]');
+      parts.push('I ran ' + results.length + ' code blocks on Google Colab via ColabPilot. Here are the outputs:');
+      for (var i = 0; i < results.length; i++) {
+        parts.push('', '\u2500\u2500\u2500 ' + (results[i].snippetId || String(i + 1).padStart(3, '0')) + ': ' + (results[i].codeSnippet || 'code') + ' \u2500\u2500\u2500');
+        appendResult(parts, results[i].result);
+      }
+    }
+    parts.push('', 'This output is from a live Colab runtime with GPU. Continue based on ' + (results.length === 1 ? 'this result.' : 'these results.'));
+    return parts.join('\n');
+  }
+
+  function appendResult(parts, r) {
+    if (r.executionTime != null) parts.push('Execution time: ' + (r.executionTime / 1000).toFixed(1) + 's');
+    if (r.error) parts.push('', 'Error:', '```', r.error, '```');
+    if (r.stdout) parts.push('', 'Output:', '```', r.stdout, '```');
+    if (r.stderr && !r.error) parts.push('', 'Stderr:', '```', r.stderr, '```');
+    if (!r.stdout && !r.stderr && !r.error) parts.push('', '(No output)');
+  }
+
+  // F6: Removed dead trunc() function — no longer called anywhere
+
+  // ----- Input injection (ChatGPT) -----
+
+  function injectAndSubmit(text) {
+    var input = q(document, SEL.input);
+    if (!input) return;
+    input.focus();
+
+    if (input.tagName === 'TEXTAREA') {
+      var setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+      if (setter && setter.set) setter.set.call(input, text);
+      else input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      // F12: execCommand('insertText') is deprecated. Try it first (still works in Chrome),
+      // fall back to InputEvent + direct DOM manipulation if Chrome ever removes it.
+      var sel = window.getSelection();
+      var range = document.createRange();
+      range.selectNodeContents(input);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (!document.execCommand('insertText', false, text)) {
+        input.textContent = text;
+        input.dispatchEvent(new InputEvent('input', {
+          bubbles: true, composed: true, inputType: 'insertText', data: text,
+        }));
+      }
+    }
+
+    setTimeout(function() {
+      var btn = q(document, SEL.send);
+      if (btn) clickSend(btn);
+    }, 250);
+  }
+
+  function clickSend(btn) {
+    ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t) {
+      btn.dispatchEvent(new (t.includes('pointer') ? PointerEvent : MouseEvent)(t, { bubbles: true }));
+    });
+  }
+
+  function formatIdLabel(ids) {
+    if (!ids || !ids.length) return '';
+    if (ids.length <= 2) return ids.join(', ');
+    return ids[0] + ' to ' + ids[ids.length - 1];
+  }
+
+  function showSendButton(text, idLabel) {
+    var old = document.querySelector('.cp-send');
+    if (old) old.remove();
+    var btn = document.createElement('button');
+    btn.className = 'cp-send';
+    btn.textContent = idLabel ? 'Send Results (' + idLabel + ')' : 'Send Results to Chat';
+    btn.addEventListener('click', function() {
+      injectAndSubmit(text);
+      btn.remove();
+      pendingResults = [];
+    });
+    document.body.appendChild(btn);
+    setTimeout(function() { if (btn.parentNode) { btn.remove(); pendingResults = []; } }, 30000);
+  }
+
+  // ----- Observer -----
+
+  function processMessage(turnEl) {
+    var isAsst = q(turnEl, SEL.assistant) || (turnEl.matches && turnEl.matches('[data-message-author-role="assistant"]'));
+    if (!isAsst && !turnEl.querySelector('[data-message-author-role="assistant"]')) return;
+    var blocks = extractBlocks(turnEl);
+    for (var i = 0; i < blocks.length; i++) {
+      var sid = padId(++snippetCounter);
+      addButton(blocks[i].element, blocks[i].code, blocks[i].language, sid);
+      chrome.runtime.sendMessage({ type: MSG.CODE_DETECTED, code: blocks[i].code, language: blocks[i].language, snippetId: sid, codeSnippet: blocks[i].code.split('\n')[0].slice(0, 50), platform: 'chatgpt' });
+    }
+  }
+
+  function isStreaming() { return !!q(document, SEL.streaming); }
+
+  // F9: WeakMap allows GC of removed DOM elements (Map held strong references, leaked)
+  var innerObservers = new WeakMap();
+
+  function observeTurn(turnEl) {
+    if (innerObservers.has(turnEl)) return;
+    var obs = new MutationObserver(function() {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(function() { debounceTimer = null; if (!isStreaming()) processMessage(turnEl); }, 600);
+    });
+    obs.observe(turnEl, { childList: true, subtree: true, characterData: true });
+    innerObservers.set(turnEl, obs);
+  }
+
+  var outer = new MutationObserver(function(mutations) {
+    for (var i = 0; i < mutations.length; i++) {
+      var added = mutations[i].addedNodes;
+      for (var j = 0; j < added.length; j++) {
+        if (!(added[j] instanceof HTMLElement)) continue;
+        var turns = qa(added[j].parentElement || document, SEL.turn);
+        for (var k = 0; k < turns.length; k++) {
+          observeTurn(turns[k]);
+          // Also process immediately in case the turn is already fully rendered
+          processMessage(turns[k]);
+        }
+        if (added[j].matches && (added[j].matches('[data-testid^="conversation-turn-"]') || added[j].matches('[data-message-id]'))) {
+          observeTurn(added[j]);
+          processMessage(added[j]);
+        }
+      }
+    }
+  });
+
+  outer.observe(document.body, { childList: true, subtree: true });
+  var existing = qa(document, SEL.turn);
+  for (var i = 0; i < existing.length; i++) { observeTurn(existing[i]); processMessage(existing[i]); }
+
+  // Periodic rescan: catch lazy-loaded turns, scroll-revealed old messages, and any missed blocks
+  // F14: Skip if debounce timer is pending (observer already scheduled a scan)
+  var periodicTimer = setInterval(function() {
+    if (isStreaming() || debounceTimer) return;
+
+    // F8: Detect SPA navigation (conversation changes) and reset state.
+    // ChatGPT uses pushState for conversation switching — URL changes without page reload.
+    if (location.href !== lastUrl) {
+      lastUrl = location.href;
+      snippetCounter = 0;
+      processedBlocks = new WeakSet();
+      // innerObservers is WeakMap (F9) — old entries GC automatically
+    }
+
+    var allTurns = qa(document, SEL.turn);
+    for (var i = 0; i < allTurns.length; i++) {
+      observeTurn(allTurns[i]);
+      processMessage(allTurns[i]);
+    }
+  }, 3000);
+
+  // ----- Init -----
+
+  injectStyles();
+  chrome.runtime.sendMessage({ type: MSG.REGISTER_CHAT_TAB, platform: 'chatgpt' }).catch(function() {});
+
+  // Re-register periodically — handles MV3 service worker restarts losing state
+  var registerTimer = setInterval(function() {
+    chrome.runtime.sendMessage({ type: MSG.REGISTER_CHAT_TAB, platform: 'chatgpt' }).catch(function() {});
+  }, 30000);
+
+  // Store teardown for re-initialization after extension reload
+  window.__colabpilot_chatgpt_teardown = function() {
+    outer.disconnect();
+    clearInterval(periodicTimer);
+    clearInterval(registerTimer);
+    var btns = document.querySelectorAll('.cp-btn, .cp-send');
+    for (var i = 0; i < btns.length; i++) btns[i].remove();
+  };
+
+  console.log('[ColabPilot] ChatGPT loaded');
+})();

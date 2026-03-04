@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ColabPilot</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+
+  <!-- GPU Compute Background -->
+  <div class="bg-vectors">
+    <svg class="bg-gpu" viewBox="0 0 400 1000" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="trace-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#F07800" stop-opacity="0.10"/>
+          <stop offset="100%" stop-color="#F07800" stop-opacity="0.03"/>
+        </linearGradient>
+        <linearGradient id="trace-hot" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F07800" stop-opacity="0"/>
+          <stop offset="50%" stop-color="#F07800" stop-opacity="0.25"/>
+          <stop offset="100%" stop-color="#F07800" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="chip-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#F07800" stop-opacity="0.06"/>
+          <stop offset="100%" stop-color="#3D1508" stop-opacity="0.04"/>
+        </linearGradient>
+        <radialGradient id="core-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#F07800" stop-opacity="0.5"/>
+          <stop offset="100%" stop-color="#F07800" stop-opacity="0"/>
+        </radialGradient>
+        <filter id="glow">
+          <feGaussianBlur stdDeviation="2.5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="glow-lg">
+          <feGaussianBlur stdDeviation="5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+
+      <!-- === GPU CHIP 1 (top-left) === -->
+      <g opacity="0.7">
+        <!-- Chip body -->
+        <rect x="20" y="60" width="80" height="65" rx="4" fill="url(#chip-grad)" stroke="#F07800" stroke-opacity="0.08" stroke-width="0.8"/>
+        <!-- Heat sink lines -->
+        <line x1="28" y1="65" x2="28" y2="120" stroke="#F07800" stroke-opacity="0.04" stroke-width="0.5"/>
+        <line x1="40" y1="65" x2="40" y2="120" stroke="#F07800" stroke-opacity="0.04" stroke-width="0.5"/>
+        <line x1="52" y1="65" x2="52" y2="120" stroke="#F07800" stroke-opacity="0.04" stroke-width="0.5"/>
+        <line x1="64" y1="65" x2="64" y2="120" stroke="#F07800" stroke-opacity="0.04" stroke-width="0.5"/>
+        <line x1="76" y1="65" x2="76" y2="120" stroke="#F07800" stroke-opacity="0.04" stroke-width="0.5"/>
+        <line x1="88" y1="65" x2="88" y2="120" stroke="#F07800" stroke-opacity="0.04" stroke-width="0.5"/>
+        <!-- Processing core -->
+        <rect x="42" y="80" width="16" height="16" rx="2" fill="none" stroke="#F07800" stroke-opacity="0.12" stroke-width="0.6"/>
+        <circle cx="50" cy="88" r="4" fill="url(#core-glow)" opacity="0.6">
+          <animate attributeName="opacity" values="0.3;0.7;0.3" dur="2.5s" repeatCount="indefinite"/>
+        </circle>
+        <!-- Pins (top) -->
+        <line x1="35" y1="55" x2="35" y2="60" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="45" y1="55" x2="45" y2="60" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="55" y1="55" x2="55" y2="60" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="65" y1="55" x2="65" y2="60" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="75" y1="55" x2="75" y2="60" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="85" y1="55" x2="85" y2="60" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <!-- Pins (bottom) -->
+        <line x1="35" y1="125" x2="35" y2="130" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="45" y1="125" x2="45" y2="130" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="55" y1="125" x2="55" y2="130" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="65" y1="125" x2="65" y2="130" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="75" y1="125" x2="75" y2="130" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="85" y1="125" x2="85" y2="130" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <!-- Pins (right side) -->
+        <line x1="100" y1="75" x2="108" y2="75" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="100" y1="85" x2="108" y2="85" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="100" y1="95" x2="108" y2="95" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+        <line x1="100" y1="105" x2="108" y2="105" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.5"/>
+      </g>
+
+      <!-- === GPU CHIP 2 (right, offset) === -->
+      <g opacity="0.55">
+        <rect x="280" y="180" width="95" height="75" rx="4" fill="url(#chip-grad)" stroke="#F07800" stroke-opacity="0.07" stroke-width="0.8"/>
+        <line x1="290" y1="185" x2="290" y2="250" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="305" y1="185" x2="305" y2="250" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="320" y1="185" x2="320" y2="250" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="335" y1="185" x2="335" y2="250" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="350" y1="185" x2="350" y2="250" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="365" y1="185" x2="365" y2="250" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <rect x="310" y="202" width="20" height="20" rx="2" fill="none" stroke="#F07800" stroke-opacity="0.10" stroke-width="0.6"/>
+        <circle cx="320" cy="212" r="5" fill="url(#core-glow)" opacity="0.5">
+          <animate attributeName="opacity" values="0.25;0.6;0.25" dur="3.2s" repeatCount="indefinite"/>
+        </circle>
+        <!-- Pins left -->
+        <line x1="272" y1="195" x2="280" y2="195" stroke="#F07800" stroke-opacity="0.05" stroke-width="0.5"/>
+        <line x1="272" y1="210" x2="280" y2="210" stroke="#F07800" stroke-opacity="0.05" stroke-width="0.5"/>
+        <line x1="272" y1="225" x2="280" y2="225" stroke="#F07800" stroke-opacity="0.05" stroke-width="0.5"/>
+        <line x1="272" y1="240" x2="280" y2="240" stroke="#F07800" stroke-opacity="0.05" stroke-width="0.5"/>
+      </g>
+
+      <!-- === GPU CHIP 3 (center-left) === -->
+      <g opacity="0.5">
+        <rect x="40" y="380" width="90" height="70" rx="4" fill="url(#chip-grad)" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.8"/>
+        <line x1="50" y1="385" x2="50" y2="445" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="65" y1="385" x2="65" y2="445" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="80" y1="385" x2="80" y2="445" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="95" y1="385" x2="95" y2="445" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="110" y1="385" x2="110" y2="445" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <rect x="68" y="400" width="14" height="14" rx="2" fill="none" stroke="#F07800" stroke-opacity="0.09" stroke-width="0.6"/>
+        <circle cx="75" cy="407" r="4" fill="url(#core-glow)" opacity="0.45">
+          <animate attributeName="opacity" values="0.2;0.55;0.2" dur="2.8s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+
+      <!-- === GPU CHIP 4 (bottom-right) === -->
+      <g opacity="0.45">
+        <rect x="260" y="560" width="100" height="80" rx="4" fill="url(#chip-grad)" stroke="#F07800" stroke-opacity="0.06" stroke-width="0.8"/>
+        <line x1="272" y1="565" x2="272" y2="635" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="288" y1="565" x2="288" y2="635" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="304" y1="565" x2="304" y2="635" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="320" y1="565" x2="320" y2="635" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="336" y1="565" x2="336" y2="635" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <line x1="348" y1="565" x2="348" y2="635" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5"/>
+        <rect x="296" y="586" width="18" height="18" rx="2" fill="none" stroke="#F07800" stroke-opacity="0.08" stroke-width="0.6"/>
+        <circle cx="305" cy="595" r="5" fill="url(#core-glow)" opacity="0.4">
+          <animate attributeName="opacity" values="0.2;0.5;0.2" dur="3.5s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+
+      <!-- === GPU CHIP 5 (bottom-left) === -->
+      <g opacity="0.35">
+        <rect x="10" y="740" width="85" height="65" rx="4" fill="url(#chip-grad)" stroke="#F07800" stroke-opacity="0.05" stroke-width="0.8"/>
+        <rect x="34" y="758" width="14" height="14" rx="2" fill="none" stroke="#F07800" stroke-opacity="0.07" stroke-width="0.6"/>
+        <circle cx="41" cy="765" r="3.5" fill="url(#core-glow)" opacity="0.35">
+          <animate attributeName="opacity" values="0.15;0.45;0.15" dur="4s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+
+      <!-- === PCB TRACES (data bus connecting GPUs) === -->
+      <g stroke="url(#trace-grad)" stroke-width="0.6" fill="none">
+        <!-- GPU1 → GPU2 -->
+        <path d="M108,85 L180,85 L180,210 L280,210" stroke-dasharray="4,3"/>
+        <path d="M108,95 L170,95 L170,225 L272,225" stroke-dasharray="4,3"/>
+        <!-- GPU1 → GPU3 -->
+        <path d="M60,130 L60,200 L60,380" stroke-dasharray="4,3"/>
+        <path d="M80,130 L80,250 L80,380" stroke-dasharray="4,3"/>
+        <!-- GPU2 → GPU4 -->
+        <path d="M320,255 L320,340 L310,560" stroke-dasharray="4,3"/>
+        <path d="M340,255 L340,400 L330,560" stroke-dasharray="4,3"/>
+        <!-- GPU3 → GPU4 -->
+        <path d="M130,415 L200,415 L200,590 L260,590" stroke-dasharray="4,3"/>
+        <!-- GPU3 → GPU5 -->
+        <path d="M55,450 L55,580 L40,740" stroke-dasharray="4,3"/>
+        <!-- GPU4 → GPU5 -->
+        <path d="M260,620 L180,620 L180,770 L95,770" stroke-dasharray="4,3"/>
+      </g>
+
+      <!-- === DATA FLOW PARTICLES (traveling along traces) === -->
+      <g filter="url(#glow)">
+        <circle r="1.5" fill="#F07800" opacity="0.6">
+          <animateMotion dur="4s" repeatCount="indefinite" path="M108,85 L180,85 L180,210 L280,210"/>
+        </circle>
+        <circle r="1.5" fill="#F07800" opacity="0.5">
+          <animateMotion dur="5s" repeatCount="indefinite" path="M60,130 L60,200 L60,380"/>
+        </circle>
+        <circle r="1.5" fill="#F07800" opacity="0.5">
+          <animateMotion dur="4.5s" repeatCount="indefinite" path="M320,255 L320,340 L310,560"/>
+        </circle>
+        <circle r="1.2" fill="#F07800" opacity="0.45">
+          <animateMotion dur="5.5s" repeatCount="indefinite" path="M130,415 L200,415 L200,590 L260,590"/>
+        </circle>
+        <circle r="1.2" fill="#F07800" opacity="0.4">
+          <animateMotion dur="6s" repeatCount="indefinite" path="M260,620 L180,620 L180,770 L95,770"/>
+        </circle>
+        <circle r="1" fill="#F07800" opacity="0.35">
+          <animateMotion dur="4.8s" repeatCount="indefinite" path="M55,450 L55,580 L40,740"/>
+        </circle>
+      </g>
+
+      <!-- === HEAT RADIATION RINGS on hottest chips === -->
+      <circle cx="50" cy="88" r="20" fill="none" stroke="#F07800" stroke-opacity="0.04" stroke-width="0.5">
+        <animate attributeName="r" values="14;24;14" dur="3s" repeatCount="indefinite"/>
+        <animate attributeName="stroke-opacity" values="0.06;0.01;0.06" dur="3s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="320" cy="212" r="20" fill="none" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5">
+        <animate attributeName="r" values="16;28;16" dur="3.8s" repeatCount="indefinite"/>
+        <animate attributeName="stroke-opacity" values="0.05;0.01;0.05" dur="3.8s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="305" cy="595" r="18" fill="none" stroke="#F07800" stroke-opacity="0.03" stroke-width="0.5">
+        <animate attributeName="r" values="12;22;12" dur="4.2s" repeatCount="indefinite"/>
+        <animate attributeName="stroke-opacity" values="0.04;0.01;0.04" dur="4.2s" repeatCount="indefinite"/>
+      </circle>
+
+    </svg>
+
+    <!-- Gradient overlays -->
+    <div class="bg-gradient-top"></div>
+    <div class="bg-gradient-bottom"></div>
+  </div>
+
+  <div class="panel">
+
+    <!-- Header -->
+    <header class="panel-header">
+      <div class="header-brand">
+        <div class="header-logo">
+          <img src="logo.png" alt="ColabPilot" width="30" height="30">
+        </div>
+        <div class="header-title-group">
+          <h1>ColabPilot</h1>
+          <span id="version" class="header-version">v1.0.0</span>
+        </div>
+      </div>
+      <div class="header-pill">
+        <span class="header-pill-dot"></span>
+        <span class="header-pill-text">Active</span>
+      </div>
+    </header>
+
+    <!-- Connection Card -->
+    <section class="card status-card">
+      <div class="card-label">
+        <svg class="card-label-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+          <circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/>
+          <line x1="12" y1="8" x2="5" y2="16"/><line x1="12" y1="8" x2="19" y2="16"/>
+        </svg>
+        Connections
+      </div>
+      <div class="status-row">
+        <div class="status-icon-wrap">
+          <span id="colab-status" class="status-dot disconnected"></span>
+        </div>
+        <div class="status-info">
+          <span class="status-name">Google Colab</span>
+          <span id="colab-status-text" class="status-text">Disconnected</span>
+        </div>
+        <div class="status-arrow">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg>
+        </div>
+      </div>
+      <div class="status-divider"></div>
+      <div class="status-row">
+        <div class="status-icon-wrap">
+          <span id="chat-status" class="status-dot disconnected"></span>
+        </div>
+        <div class="status-info">
+          <span class="status-name">Chat Platform</span>
+          <span id="chat-status-text" class="status-text">No chat tab</span>
+        </div>
+        <div class="status-arrow">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- Auto-Mode Card -->
+    <section class="card auto-card">
+      <div class="auto-header">
+        <div class="auto-label-group">
+          <span class="auto-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+            </svg>
+          </span>
+          <span class="auto-label-text">Auto-mode</span>
+        </div>
+        <label class="toggle-label">
+          <input type="checkbox" id="auto-toggle">
+          <span class="toggle-track">
+            <span class="toggle-thumb"></span>
+          </span>
+        </label>
+      </div>
+      <div id="auto-info" class="auto-info hidden">
+        <div class="iteration-bar">
+          <div class="iteration-text">
+            <span>Iteration</span>
+            <span><strong id="iteration-count">0</strong> <span class="iter-sep">/</span> <span id="max-iterations">10</span></span>
+          </div>
+          <div class="iteration-progress">
+            <div class="iteration-progress-fill"></div>
+          </div>
+        </div>
+        <button id="stop-btn" class="stop-btn">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+          Stop Execution
+        </button>
+      </div>
+    </section>
+
+    <!-- Settings Card -->
+    <section class="card settings-card">
+      <details>
+        <summary class="settings-summary">
+          <span class="settings-summary-left">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+            </svg>
+            Settings
+          </span>
+          <span class="settings-chevron">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </span>
+        </summary>
+        <div class="settings-body">
+          <div class="setting-row">
+            <label for="setting-max-iter">Max iterations</label>
+            <input type="number" id="setting-max-iter" min="1" max="50" value="10">
+          </div>
+          <div class="setting-row">
+            <label for="setting-exec-timeout">Exec timeout (min)</label>
+            <input type="number" id="setting-exec-timeout" min="1" max="30" value="5">
+          </div>
+          <div class="setting-row">
+            <label for="setting-total-timeout">Total timeout (min)</label>
+            <input type="number" id="setting-total-timeout" min="5" max="120" value="30">
+          </div>
+          <button id="save-settings" class="save-btn">Save Settings</button>
+        </div>
+      </details>
+    </section>
+
+    <!-- Execution Log -->
+    <section class="card log-card">
+      <div class="log-header">
+        <span class="log-header-left">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
+          </svg>
+          Activity
+        </span>
+      </div>
+      <div id="log-container" class="log-container">
+        <div class="log-empty">No executions yet</div>
+      </div>
+    </section>
+
+  </div>
+
+  <script src="panel.js"></script>
+</body>
+</html>
