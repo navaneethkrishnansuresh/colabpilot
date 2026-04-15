@@ -19,13 +19,23 @@ const MSG = {
   PANEL_UPDATE_SETTINGS:'COLABPILOT_PANEL_UPDATE_SETTINGS', // F5: panel sends settings directly
   REGISTER_CHAT_TAB:    'COLABPILOT_REGISTER_CHAT_TAB',
   REGISTER_COLAB_TAB:   'COLABPILOT_REGISTER_COLAB_TAB',
+  AUTO_CONFIRM_REQUEST: 'COLABPILOT_AUTO_CONFIRM_REQUEST',
+  AUTO_CONFIRM_RESPONSE:'COLABPILOT_AUTO_CONFIRM_RESPONSE',
 };
 
 const DEFAULTS = {
   maxIterations: 10,
   executionTimeout: 5 * 60 * 1000,
   totalTimeout: 30 * 60 * 1000,
+  maxQueueSize: 20,
 };
+
+// Sanitize snippet IDs to prevent CSS selector injection.
+// Only allows alphanumeric, hyphens, and underscores.
+function sanitizeId(id) {
+  if (!id || typeof id !== 'string') return '';
+  return id.replace(/[^a-zA-Z0-9_-]/g, '');
+}
 
 // ----- State -----
 
@@ -34,6 +44,7 @@ let state = {
   chatTabs: new Map(),    // F7: tabId → platform — supports multiple simultaneous chat tabs
   colabReady: false,      // F10: only true when Python bridge is connected, NOT on tab register
   autoMode: false,
+  autoConfirm: false,  // When true, auto-mode skips confirmation prompts (user must opt in)
   loopActive: false,
   loopIteration: 0,
   loopStartTime: null,
@@ -48,13 +59,14 @@ let state = {
 chrome.storage.local.get('colabpilotState', (result) => {
   if (result.colabpilotState) {
     state.autoMode = result.colabpilotState.autoMode || false;
+    state.autoConfirm = result.colabpilotState.autoConfirm || false;
     state.settings = { ...DEFAULTS, ...(result.colabpilotState.settings || {}) };
   }
 });
 
 function persistState() {
   chrome.storage.local.set({
-    colabpilotState: { autoMode: state.autoMode, settings: state.settings },
+    colabpilotState: { autoMode: state.autoMode, autoConfirm: state.autoConfirm, settings: state.settings },
   });
 }
 
@@ -94,7 +106,9 @@ function injectIntoExistingTabs() {
           chrome.scripting.executeScript({
             target: { tabId: tabs[t].id },
             files: [file],
-          }).catch(function() {});
+          }).catch(function(err) {
+            console.warn('[ColabPilot] Script injection failed for tab', tabs[t].id, ':', err.message || err);
+          });
         }
       }.bind(null, entry.file));
     }
@@ -217,11 +231,37 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         message: 'New code detected. ID:' + (message.snippetId || '???'),
       });
       if (state.autoMode && state.loopActive) {
+        // Security: queue for confirmation instead of blind execution.
+        // The content script will show a confirmation prompt to the user.
+        var chatTabId = sender.tab ? sender.tab.id : null;
+        if (state.autoConfirm) {
+          // User opted into skip-confirmation mode (explicit setting)
+          queueExecution(message.code, message.language,
+            'auto-' + Date.now(), message.code.split('\n')[0].slice(0, 50),
+            message.snippetId, chatTabId);
+        } else {
+          // Default: send confirmation request to chat tab
+          notifyChatTab({
+            type: MSG.AUTO_CONFIRM_REQUEST,
+            code: message.code,
+            language: message.language,
+            snippetId: message.snippetId,
+            codeSnippet: message.code.split('\n')[0].slice(0, 80),
+          }, chatTabId);
+        }
+      }
+      broadcastPanelState();
+      sendResponse({ ok: true });
+      break;
+
+    case MSG.AUTO_CONFIRM_RESPONSE:
+      if (message.confirmed) {
         queueExecution(message.code, message.language,
           'auto-' + Date.now(), message.code.split('\n')[0].slice(0, 50),
           message.snippetId, sender.tab ? sender.tab.id : null);
+      } else {
+        addLog({ type: 'auto', message: 'User declined auto-exec: ' + (message.snippetId || '???') });
       }
-      broadcastPanelState();
       sendResponse({ ok: true });
       break;
 
@@ -271,6 +311,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         maxIterations: message.settings.maxIterations || DEFAULTS.maxIterations,
         executionTimeout: message.settings.executionTimeout || DEFAULTS.executionTimeout,
         totalTimeout: message.settings.totalTimeout || DEFAULTS.totalTimeout,
+        maxQueueSize: message.settings.maxQueueSize || DEFAULTS.maxQueueSize,
       };
       persistState();
       broadcastPanelState();
@@ -303,6 +344,13 @@ function queueExecution(code, language, requestId, codeSnippet, snippetId, chatT
     return;
   }
 
+  // Input validation
+  if (typeof code !== 'string' || !code.trim()) {
+    addLog({ type: 'error', message: 'Empty or invalid code rejected' });
+    notifyChatTab({ type: MSG.EXECUTION_PROGRESS, requestId, status: 'error' }, chatTabId);
+    return;
+  }
+
   var entry = {
     code: code,
     language: language,
@@ -317,6 +365,11 @@ function queueExecution(code, language, requestId, codeSnippet, snippetId, chatT
   };
 
   if (state.pendingExecution) {
+    if (state.executionQueue.length >= state.settings.maxQueueSize) {
+      addLog({ type: 'error', message: 'Queue full (max ' + state.settings.maxQueueSize + '). Rejected ID:' + entry.snippetId });
+      notifyChatTab({ type: MSG.EXECUTION_PROGRESS, requestId: entry.requestId, status: 'error' }, entry.chatTabId);
+      return;
+    }
     state.executionQueue.push(entry);
     addLog({ type: 'exec', message: 'Queued. ID:' + entry.snippetId });
     notifyChatTab({ type: MSG.EXECUTION_PROGRESS, requestId: entry.requestId, status: 'queued' }, entry.chatTabId);
@@ -364,10 +417,12 @@ function startExecution(entry) {
   entry.timeoutGuardId = setTimeout(() => {
     if (state.pendingExecution === entry && !entry.cancelled &&
         Date.now() - entry.startTime > state.settings.executionTimeout) {
-      addLog({ type: 'error', message: 'Execution timeout' });
+      addLog({ type: 'error', message: 'Execution timeout — interrupting cell' });
       entry.cancelled = true;
       if (entry.pollTimerId) clearInterval(entry.pollTimerId);
       notifyChatTab({ type: MSG.EXECUTION_PROGRESS, requestId: entry.requestId, status: 'cancelled' }, entry.chatTabId);
+      // Interrupt the running cell in Colab (click interrupt button)
+      interruptColabCell(entry.snippetId);
       cleanupColabCell(entry.snippetId);
       state.pendingExecution = null;
       processNextInQueue();
@@ -383,7 +438,7 @@ function createAndRunCell(code, snippetId) {
   chrome.scripting.executeScript({
     target: { tabId: state.colabTabId },
     world: 'MAIN',
-    args: [code, snippetId || ''],
+    args: [code, sanitizeId(snippetId)],
     func: function(code, snippetId) {
       // Mark this as the active creation — any orphaned intervals from
       // previous cancelled executions will see this and abort.
@@ -538,7 +593,7 @@ function cleanupColabCell(snippetId) {
     chrome.scripting.executeScript({
       target: { tabId: state.colabTabId },
       world: 'MAIN',
-      args: [snippetId || ''],
+      args: [sanitizeId(snippetId)],
       func: function(snippetId) {
         // Kill any orphaned creation intervals
         window.__colabpilot_activeCreation = null;
@@ -591,11 +646,39 @@ function cleanupColabCell(snippetId) {
   });
 }
 
+// Attempt to interrupt a running cell via Colab's keyboard interrupt.
+function interruptColabCell(snippetId) {
+  if (!state.colabTabId) return;
+  chrome.tabs.get(state.colabTabId).then(() => {
+    chrome.scripting.executeScript({
+      target: { tabId: state.colabTabId },
+      world: 'MAIN',
+      args: [sanitizeId(snippetId)],
+      func: function(snippetId) {
+        // Try Colab's Runtime > Interrupt execution menu action
+        var interruptBtn = document.querySelector('[data-eventid="interrupt-execution"]');
+        if (interruptBtn) { interruptBtn.click(); return; }
+        // Fallback: click the stop/run button on the specific cell
+        if (snippetId) {
+          var cellEl = document.querySelector('[data-colabpilot-id="' + snippetId + '"]');
+          if (cellEl) {
+            var runHost = cellEl.querySelector('colab-run-button');
+            if (runHost && runHost.shadowRoot) {
+              var runBtn = runHost.shadowRoot.querySelector('#run-button');
+              if (runBtn) runBtn.click();
+            }
+          }
+        }
+      },
+    }).catch(function() {});
+  }).catch(function() {});
+}
+
 // Poll the Colab cell for execution completion and read output.
 // F2: Takes the full entry object so we can store pollTimerId on it
 //     and check entry.cancelled directly (survives state.pendingExecution being nulled).
 function pollCellOutput(entry) {
-  var snippetId = entry.snippetId;
+  var snippetId = sanitizeId(entry.snippetId);
   var pollCount = 0;
   var maxPolls = Math.ceil(state.settings.executionTimeout / 1000);
   var waitingCount = 0;  // Track consecutive 'waiting' (cell not found) responses
@@ -740,7 +823,8 @@ function pollCellOutput(entry) {
 
 // Read output text from the cell's output iframe(s) via chrome.scripting.executeScript.
 // Handles both error tracebacks and normal output that Colab renders in iframes.
-function readOutputFromIframe(snippetId, hasError, staticText) {
+function readOutputFromIframe(snippetId_, hasError, staticText) {
+  var snippetId = sanitizeId(snippetId_);
   if (!state.colabTabId) {
     handleColabResult({ stdout: staticText || '', stderr: '', error: hasError ? 'Execution error (Colab tab lost)' : null });
     return;
@@ -868,7 +952,8 @@ function handleColabResult(result) {
 // Strip colabpilot tracking attributes from a completed cell.
 // Does NOT mark for reuse — completed cells with output are preserved.
 // Reuse is only for cancelled/interrupted cells (set by cleanupColabCell).
-function clearCellId(snippetId) {
+function clearCellId(snippetId_) {
+  var snippetId = sanitizeId(snippetId_);
   if (!state.colabTabId || !snippetId) return;
   chrome.scripting.executeScript({
     target: { tabId: state.colabTabId },

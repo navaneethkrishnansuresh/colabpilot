@@ -16,6 +16,8 @@
     EXECUTION_RESULT:   'COLABPILOT_EXECUTION_RESULT',
     EXECUTION_PROGRESS: 'COLABPILOT_EXECUTION_PROGRESS',
     REGISTER_CHAT_TAB:  'COLABPILOT_REGISTER_CHAT_TAB',
+    AUTO_CONFIRM_REQUEST: 'COLABPILOT_AUTO_CONFIRM_REQUEST',
+    AUTO_CONFIRM_RESPONSE:'COLABPILOT_AUTO_CONFIRM_RESPONSE',
   };
 
   var SEL = {
@@ -305,6 +307,11 @@
       respond({ ok: true });
     }
 
+    if (msg.type === MSG.AUTO_CONFIRM_REQUEST) {
+      showAutoConfirm(msg);
+      respond({ ok: true });
+    }
+
     if (msg.type === MSG.EXECUTION_RESULT) {
       var newResults = msg.results || [];
       for (var r = 0; r < newResults.length; r++) pendingResults.push(newResults[r]);
@@ -412,6 +419,48 @@
     });
     document.body.appendChild(btn);
     setTimeout(function() { if (btn.parentNode) { btn.remove(); pendingResults = []; } }, 30000);
+  }
+
+  // ----- Auto-mode confirmation dialog -----
+
+  function showAutoConfirm(msg) {
+    var old = document.querySelector('.cp-confirm');
+    if (old) old.remove();
+    var overlay = document.createElement('div');
+    overlay.className = 'cp-confirm';
+    overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:100000;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;animation:cp-in 0.2s ease;';
+    var box = document.createElement('div');
+    box.style.cssText = 'background:#1e1e2e;border:1px solid rgba(240,120,0,0.3);border-radius:12px;padding:20px;max-width:500px;width:90%;max-height:60vh;color:#e0e0e0;font-family:-apple-system,system-ui,sans-serif;font-size:13px;box-shadow:0 20px 60px rgba(0,0,0,0.5);';
+    var title = document.createElement('div');
+    title.style.cssText = 'font-weight:700;font-size:14px;margin-bottom:12px;color:rgba(240,120,0,0.9);';
+    title.textContent = 'ColabPilot — Auto-mode: Confirm Execution';
+    box.appendChild(title);
+    var info = document.createElement('div');
+    info.style.cssText = 'margin-bottom:8px;color:#aaa;font-size:12px;';
+    info.textContent = 'ID: ' + (msg.snippetId || '???') + ' | Language: ' + (msg.language || 'python');
+    box.appendChild(info);
+    var pre = document.createElement('pre');
+    pre.style.cssText = 'background:#111;border-radius:8px;padding:12px;overflow:auto;max-height:200px;font-size:12px;line-height:1.5;color:#d4d4d4;white-space:pre-wrap;word-break:break-all;margin:0 0 16px;';
+    pre.textContent = (msg.code || '').slice(0, 2000) + (msg.code && msg.code.length > 2000 ? '\n... (truncated)' : '');
+    box.appendChild(pre);
+    var btns = document.createElement('div');
+    btns.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;';
+    var denyBtn = document.createElement('button');
+    denyBtn.style.cssText = 'padding:8px 16px;border-radius:8px;border:1px solid #555;background:transparent;color:#ccc;cursor:pointer;font-size:13px;';
+    denyBtn.textContent = 'Skip';
+    denyBtn.onclick = function() { overlay.remove(); chrome.runtime.sendMessage({ type: MSG.AUTO_CONFIRM_RESPONSE, confirmed: false, snippetId: msg.snippetId }); };
+    var okBtn = document.createElement('button');
+    okBtn.style.cssText = 'padding:8px 16px;border-radius:8px;border:none;background:rgba(240,120,0,0.8);color:#fff;cursor:pointer;font-weight:600;font-size:13px;';
+    okBtn.textContent = 'Run';
+    okBtn.onclick = function() { overlay.remove(); chrome.runtime.sendMessage({ type: MSG.AUTO_CONFIRM_RESPONSE, confirmed: true, code: msg.code, language: msg.language, snippetId: msg.snippetId }); };
+    btns.appendChild(denyBtn);
+    btns.appendChild(okBtn);
+    box.appendChild(btns);
+    overlay.appendChild(box);
+    overlay.addEventListener('click', function(e) { if (e.target === overlay) { overlay.remove(); chrome.runtime.sendMessage({ type: MSG.AUTO_CONFIRM_RESPONSE, confirmed: false, snippetId: msg.snippetId }); } });
+    document.body.appendChild(overlay);
+    // Auto-dismiss after 30s (deny)
+    setTimeout(function() { if (overlay.parentNode) { overlay.remove(); chrome.runtime.sendMessage({ type: MSG.AUTO_CONFIRM_RESPONSE, confirmed: false, snippetId: msg.snippetId }); } }, 30000);
   }
 
   // ----- Observer -----

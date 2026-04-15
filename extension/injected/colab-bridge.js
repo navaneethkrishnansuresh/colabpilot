@@ -12,6 +12,9 @@
     PONG:         'COLABPILOT_PONG',
   };
 
+  // Security: use self-origin for postMessage instead of wildcard '*'
+  const SELF_ORIGIN = location.origin;
+
   let bridgeReady = false;
 
   // ----- Step 1: Wait for google.colab.kernel to exist -----
@@ -49,7 +52,7 @@
         const data = parseResult(raw);
         if (data && data.status === 'ready') {
           bridgeReady = true;
-          window.postMessage({ type: PM.BRIDGE_READY }, '*');
+          window.postMessage({ type: PM.BRIDGE_READY }, SELF_ORIGIN);
           console.log('[ColabPilot] Bridge connected to Python runtime!');
           return;
         }
@@ -66,32 +69,37 @@
   // ----- Parse invokeFunction response -----
 
   function parseResult(raw) {
-    // Format 1: IPython.display.JSON — already a parsed object
-    if (raw && raw.data && raw.data['application/json'] != null) {
-      var val = raw.data['application/json'];
-      if (typeof val === 'object') return val;
-      if (typeof val === 'string') return JSON.parse(val);
-    }
-
-    // Format 2: Plain string return — Python repr in text/plain
-    if (raw && raw.data && raw.data['text/plain'] != null) {
-      var text = raw.data['text/plain'];
-      if ((text.startsWith("'") && text.endsWith("'")) ||
-          (text.startsWith('"') && text.endsWith('"'))) {
-        text = text.slice(1, -1);
+    try {
+      // Format 1: IPython.display.JSON — already a parsed object
+      if (raw && raw.data && raw.data['application/json'] != null) {
+        var val = raw.data['application/json'];
+        if (typeof val === 'object') return val;
+        if (typeof val === 'string') return JSON.parse(val);
       }
-      text = text.replace(/\\n/g, '\n').replace(/\\'/g, "'").replace(/\\"/g, '"');
-      return JSON.parse(text);
-    }
 
-    // Format 3: Raw object
-    if (raw && typeof raw === 'object' && ('status' in raw || 'stdout' in raw)) {
-      return raw;
-    }
+      // Format 2: Plain string return — Python repr in text/plain
+      if (raw && raw.data && raw.data['text/plain'] != null) {
+        var text = raw.data['text/plain'];
+        if ((text.startsWith("'") && text.endsWith("'")) ||
+            (text.startsWith('"') && text.endsWith('"'))) {
+          text = text.slice(1, -1);
+        }
+        text = text.replace(/\\n/g, '\n').replace(/\\'/g, "'").replace(/\\"/g, '"');
+        return JSON.parse(text);
+      }
 
-    // Format 4: JSON string
-    if (typeof raw === 'string') {
-      return JSON.parse(raw);
+      // Format 3: Raw object
+      if (raw && typeof raw === 'object' && ('status' in raw || 'stdout' in raw)) {
+        return raw;
+      }
+
+      // Format 4: JSON string
+      if (typeof raw === 'string') {
+        return JSON.parse(raw);
+      }
+    } catch (parseErr) {
+      console.error('[ColabPilot] Failed to parse RPC response:', parseErr.message);
+      return { stdout: '', stderr: '', error: 'Failed to parse response: ' + parseErr.message };
     }
 
     throw new Error('Unknown response format');
@@ -101,6 +109,8 @@
 
   window.addEventListener('message', async function(event) {
     if (event.source !== window) return;
+    // Security: verify message origin matches this frame's origin
+    if (event.origin !== SELF_ORIGIN) return;
 
     if (event.data && event.data.type === PM.EXECUTE) {
       await executeCode(event.data.code, event.data.language, event.data.requestId);
@@ -112,7 +122,7 @@
           var raw = await google.colab.kernel.invokeFunction('colabpilot_ping', [], {});
           var data = parseResult(raw);
           if (data && data.status === 'ready') {
-            window.postMessage({ type: PM.PONG }, '*');
+            window.postMessage({ type: PM.PONG }, SELF_ORIGIN);
             return;
           }
         } catch (e) {
@@ -128,7 +138,7 @@
         type: PM.RESULT,
         requestId: requestId,
         result: { stdout: '', stderr: '', error: 'Bridge not ready. Run the setup cell.' },
-      }, '*');
+      }, SELF_ORIGIN);
       return;
     }
 
@@ -138,13 +148,13 @@
         'colabpilot_execute', [code, language || 'python'], {}
       );
       var result = parseResult(raw);
-      window.postMessage({ type: PM.RESULT, requestId: requestId, result: result }, '*');
+      window.postMessage({ type: PM.RESULT, requestId: requestId, result: result }, SELF_ORIGIN);
     } catch (err) {
       window.postMessage({
         type: PM.RESULT,
         requestId: requestId,
         result: { stdout: '', stderr: '', error: 'RPC error: ' + (err.message || err) },
-      }, '*');
+      }, SELF_ORIGIN);
     }
   }
 

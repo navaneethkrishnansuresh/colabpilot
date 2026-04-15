@@ -33,6 +33,9 @@
     return;
   }
 
+  // Security: use self-origin for postMessage instead of wildcard '*'
+  var SELF_ORIGIN = location.origin;
+
   console.log('[ColabPilot] colab-output.js loaded in:', location.hostname);
 
   let bridgeActive = false;
@@ -106,6 +109,8 @@
 
   window.addEventListener('message', function(event) {
     if (event.source !== window) return;
+    // Security: verify message origin matches this frame's origin
+    if (event.origin !== SELF_ORIGIN) return;
     var type = (event.data || {}).type;
 
     if (type === PM.BRIDGE_READY) {
@@ -137,13 +142,13 @@
         code: message.code,
         language: message.language,
         requestId: message.requestId || Date.now(),
-      }, '*');
+      }, SELF_ORIGIN);
       sendResponse({ ok: true });
       return true;
     }
 
     if (message.type === MSG.COLAB_PING) {
-      window.postMessage({ type: PM.PING }, '*');
+      window.postMessage({ type: PM.PING }, SELF_ORIGIN);
 
       var timeout = setTimeout(function() {
         bridgeActive = false;

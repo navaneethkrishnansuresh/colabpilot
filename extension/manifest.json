@@ -15,6 +15,9 @@
     "https://colab.research.google.com/*",
     "https://*.googleusercontent.com/*"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  },
   "background": {
     "service_worker": "background.js"
   },
@@ -53,7 +56,6 @@
     {
       "resources": ["injected/colab-bridge.js"],
       "matches": [
-        "https://colab.research.google.com/*",
         "https://*.googleusercontent.com/*"
       ]
     },
